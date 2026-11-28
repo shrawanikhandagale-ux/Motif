@@ -2,11 +2,13 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, Zap } from 'lucide-react';
 import { useProgress } from '../../../hooks';
-import { MOCK_BRIEFS } from '../services/mock/mockBriefs';
+import { useBriefs } from '../hooks';
 
 export const SuggestedNextStep: React.FC = () => {
   const { projects } = useProgress();
-  const brief = MOCK_BRIEFS[0];
+  const { briefs } = useBriefs();
+  const brief = briefs[0];
+  if (!brief) return null;
 
   // Check if a project already spawned from this brief
   const hasProject = projects.some((p) => p.briefId === brief.id);

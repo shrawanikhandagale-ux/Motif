@@ -1,17 +1,46 @@
 import React, { useState } from 'react';
-import { Check, ArrowRight, Layers, Plus, Filter } from 'lucide-react';
+import { Check, ArrowRight, Layers, Plus, Filter, Lock } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui';
 import { DeliverableStage } from '../../../types';
 import { useProgress } from '../../../hooks';
+import { useWorkspace } from '../../../app/providers/WorkspaceProvider';
 import { NewDeliverableModal } from './NewDeliverableModal';
 
 const STAGES: DeliverableStage[] = ['Queued', 'Doing', 'In Review', 'Done'];
 
 export const DeliverablesBoard: React.FC = () => {
-  const { deliverables, clients, updateDeliverableStage, createDeliverable } = useProgress();
+  const { deliverables, clients, updateDeliverableStage, createDeliverable, staffNotes, saveDeliverableStaffNote } = useProgress();
+  const { activeRole } = useWorkspace();
+  const isStaff = activeRole === 'owner' || activeRole === 'admin' || activeRole === 'member';
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedClientFilter, setSelectedClientFilter] = useState<string>('all');
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+
+  const openStaffNotes = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setNoteError(null);
+    setEditingNoteId((prev) => (prev === id ? null : id));
+    setNoteDraft(staffNotes[id]?.notes ?? '');
+  };
+
+  const handleSaveStaffNote = async (id: string, e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setNoteError(null);
+    setSavingNote(true);
+    try {
+      await saveDeliverableStaffNote(id, noteDraft, staffNotes[id]?.updatedAt ?? null);
+      setEditingNoteId(null);
+    } catch (err) {
+      setNoteError((err as Error).message);
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   const handleAdvance = (id: string, currentStatus: DeliverableStage, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -130,8 +159,60 @@ export const DeliverablesBoard: React.FC = () => {
                       <h4 className="font-sans font-bold text-xs text-[var(--ink)] leading-snug">{item.title}</h4>
                       <div className="flex items-center justify-between pt-1 font-mono text-[10px] opacity-70">
                         <span>{item.dueDate ? `Due: ${item.dueDate}` : item.id}</span>
-                        {col === 'Done' && <Check className="w-3.5 h-3.5 text-[var(--ox)]" />}
+                        <div className="flex items-center gap-2">
+                          {isStaff && (
+                            <button
+                              type="button"
+                              onClick={(e) => openStaffNotes(item.id, e)}
+                              className="inline-flex items-center gap-1 underline hover:text-[var(--ox)] cursor-pointer"
+                              title="Staff-only margin notes (hidden from clients)"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              <span>Staff Notes</span>
+                            </button>
+                          )}
+                          {col === 'Done' && <Check className="w-3.5 h-3.5 text-[var(--ox)]" />}
+                        </div>
                       </div>
+                      {isStaff && editingNoteId === item.id && (
+                        <form
+                          onSubmit={(e) => void handleSaveStaffNote(item.id, e)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="pt-2 mt-2 border-t border-[var(--line)]/40 space-y-2"
+                        >
+                          <div className="font-mono text-[9px] uppercase font-bold text-[var(--ox)] flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>Staff-Only Margin Notes (Hidden from Clients)</span>
+                          </div>
+                          {noteError && <p className="font-mono text-[10px] text-[var(--ox)]">{noteError}</p>}
+                          <textarea
+                            rows={2}
+                            value={noteDraft}
+                            onChange={(e) => setNoteDraft(e.target.value)}
+                            placeholder="Internal production notes..."
+                            className="w-full p-1.5 border border-[var(--line)] bg-[var(--card-bg)] font-mono text-[11px]"
+                          />
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingNoteId(null);
+                              }}
+                              className="px-2 py-0.5 border border-[var(--line)] font-mono text-[10px] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingNote}
+                              className="px-2 py-0.5 border border-[var(--line)] bg-[var(--ink)] text-[var(--bg)] font-mono text-[10px] font-bold cursor-pointer"
+                            >
+                              {savingNote ? 'Saving...' : 'Save Note'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
                   ))
                 )}

@@ -1,11 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw, ArrowRight, Sparkles } from 'lucide-react';
 import { Tile, Badge, Button } from '../../../components/ui';
 import { MetricInsight } from '../../../types';
-import { MOCK_INSIGHTS } from '../services/mock/metrics';
+import { getInsights } from '../services';
+import { useWorkspace } from '../../../app/providers/WorkspaceProvider';
 
 export const LoopbackInsightsSection: React.FC = () => {
+  const { activeWorkspace } = useWorkspace();
+  const [insights, setInsights] = useState<MetricInsight[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    getInsights(activeWorkspace?.id)
+      .then((rows) => {
+        if (active) setInsights(rows);
+      })
+      .catch(() => {
+        if (active) setInsights([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace?.id]);
+
   return (
     <div className="space-y-4 pt-4 border-t-2 border-[var(--line)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -16,8 +34,13 @@ export const LoopbackInsightsSection: React.FC = () => {
         <span className="font-mono text-xs opacity-75">Automated telemetry recommendations</span>
       </div>
 
+      {insights.length === 0 ? (
+        <div className="p-6 border-2 border-[var(--line)] bg-[var(--card-bg)] font-mono text-xs opacity-75">
+          No open diagnostics yet. Complete projects and deliverables to generate closed-loop insights.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {MOCK_INSIGHTS.map((insight: MetricInsight) => {
+        {insights.map((insight: MetricInsight) => {
           const isWarning = insight.stat.includes('-');
 
           return (
@@ -71,6 +94,7 @@ export const LoopbackInsightsSection: React.FC = () => {
           );
         })}
       </div>
+      )}
     </div>
   );
 };

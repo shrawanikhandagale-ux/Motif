@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Search, Plus, Sparkles, Filter, Store } from 'lucide-react';
 import { HandoffNotice } from '../../../components/shared/HandoffNotice';
 import {
@@ -9,6 +9,8 @@ import {
 } from '../components';
 import { marketService } from '../services/marketService';
 import { MarketListing, MarketCategory } from '../types';
+import { useAuth } from '../../../app/providers/AuthProvider';
+import { useWorkspace } from '../../../app/providers/WorkspaceProvider';
 
 const CATEGORIES: Array<{ id: MarketCategory; label: string }> = [
   { id: 'all', label: 'All Offerings' },
@@ -20,11 +22,28 @@ const CATEGORIES: Array<{ id: MarketCategory; label: string }> = [
 ];
 
 export const MarketPage: React.FC = () => {
-  const [listings, setListings] = useState<MarketListing[]>(() => marketService.getListings());
+  const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
+  const [listings, setListings] = useState<MarketListing[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<MarketCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedListing, setInspectedListing] = useState<MarketListing | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    marketService
+      .listListings(activeWorkspace?.id)
+      .then((rows) => {
+        if (active) setListings(rows);
+      })
+      .catch(() => {
+        if (active) setListings([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeWorkspace?.id]);
 
   const filteredListings = useMemo(() => {
     return listings.filter((l) => {
@@ -43,8 +62,9 @@ export const MarketPage: React.FC = () => {
     });
   }, [listings, selectedCategory, searchQuery]);
 
-  const handlePublish = (data: Omit<MarketListing, 'id'>) => {
-    const created = marketService.createListing(data);
+  const handlePublish = async (data: Omit<MarketListing, 'id'>) => {
+    if (!user?.id || !activeWorkspace?.id) return;
+    const created = await marketService.createListing(data, activeWorkspace.id, user.id);
     setListings((prev) => [created, ...prev]);
   };
 

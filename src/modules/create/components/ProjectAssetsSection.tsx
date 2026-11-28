@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowUpRight, Sparkles, Check, Plus, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ArrowUpRight, Sparkles, Check, Plus, X, Upload } from 'lucide-react';
 import { AssetRecord, AssetType } from '../../../types';
 import { Badge, Button } from '../../../components/ui';
 import { useProgress } from '../../../hooks';
@@ -10,27 +10,57 @@ interface ProjectAssetsSectionProps {
 }
 
 export const ProjectAssetsSection: React.FC<ProjectAssetsSectionProps> = ({ projectId, assets }) => {
-  const { deployAssetToMarket, isAssetDeployed, createAsset } = useProgress();
+  const { deployAssetToMarket, isAssetDeployed, uploadAsset } = useProgress();
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newType, setNewType] = useState<AssetType>('identity');
-  const [newFormat, setNewFormat] = useState('SVG / Vector');
-  const [newPreview, setNewPreview] = useState('');
+  const [newFormat, setNewFormat] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-    createAsset({
-      projectId,
-      title: newTitle.trim(),
-      type: newType,
-      fileFormat: newFormat.trim() || 'SVG / Specimen',
-      previewText: newPreview.trim() || 'Studio production deliverable.',
-      status: 'ready',
-    });
-    setNewTitle('');
-    setNewPreview('');
-    setShowAddForm(false);
+    if (!newTitle.trim() || !selectedFile) {
+      setUploadError('Please provide an asset title and select a file to upload.');
+      return;
+    }
+    setUploadError(null);
+    setUploading(true);
+    setProgress(0);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await uploadAsset({
+        projectId,
+        file: selectedFile,
+        title: newTitle.trim(),
+        type: newType,
+        fileFormat: newFormat.trim() || undefined,
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
+      setNewTitle('');
+      setNewFormat('');
+      setSelectedFile(null);
+      setShowAddForm(false);
+    } catch (err) {
+      setUploadError((err as Error).name === 'AbortError' ? 'Upload cancelled.' : (err as Error).message);
+    } finally {
+      abortRef.current = null;
+      setUploading(false);
+    }
+  };
+
+  const handleCancelUpload = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+    } else {
+      setShowAddForm(false);
+      setUploadError(null);
+    }
   };
 
   return (
@@ -77,26 +107,54 @@ export const ProjectAssetsSection: React.FC<ProjectAssetsSectionProps> = ({ proj
       {showAddForm ? (
         <form onSubmit={handleCreate} className="p-4 border-2 border-[var(--line)] bg-[var(--bg)] space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-display font-bold text-sm uppercase">Add Studio Deliverable</h3>
-            <button type="button" onClick={() => setShowAddForm(false)} className="opacity-70 hover:opacity-100"><X className="w-4 h-4" /></button>
+            <h3 className="font-display font-bold text-sm uppercase">Upload Studio Asset</h3>
+            <button type="button" onClick={handleCancelUpload} className="opacity-70 hover:opacity-100"><X className="w-4 h-4" /></button>
           </div>
+          {uploadError && (
+            <div role="alert" className="p-2.5 border-2 border-[var(--ox)] bg-[var(--card-bg)] font-mono text-xs text-[var(--ox)]">
+              {uploadError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input type="text" placeholder="Asset title (e.g. Acid Vinyl Mockup)" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" required />
-            <input type="text" placeholder="Format (e.g. SVG / OTF / PDF)" value={newFormat} onChange={(e) => setNewFormat(e.target.value)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" />
+            <input type="text" placeholder="Asset title (e.g. Acid Vinyl Mockup)" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" required disabled={uploading} />
+            <input type="text" placeholder="Format override (optional, e.g. PNG)" value={newFormat} onChange={(e) => setNewFormat(e.target.value)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" disabled={uploading} />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-            <select value={newType} onChange={(e) => setNewType(e.target.value as AssetType)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono">
+            <select value={newType} onChange={(e) => setNewType(e.target.value as AssetType)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" disabled={uploading}>
               <option value="identity">Identity</option>
               <option value="graphic">Graphic</option>
               <option value="copy">Copy</option>
               <option value="template">Template</option>
               <option value="moodboard">Moodboard</option>
             </select>
-            <input type="text" placeholder="Brief preview or description" value={newPreview} onChange={(e) => setNewPreview(e.target.value)} className="px-3 py-2 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono" />
+            <input
+              type="file"
+              accept="image/*,application/pdf,application/zip"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              className="px-3 py-1.5 border-2 border-[var(--line)] bg-[var(--card-bg)] text-xs font-mono"
+              disabled={uploading}
+              required
+            />
           </div>
+          {uploading && (
+            <div className="space-y-1">
+              <div className="flex justify-between font-mono text-[10px] uppercase">
+                <span>Uploading to private studio storage...</span>
+                <span>{progress}%</span>
+              </div>
+              <div className="w-full h-2 border border-[var(--line)] bg-[var(--card-bg)]">
+                <div className="h-full bg-[var(--acid)] transition-all" style={{ width: `${progress}%` }} />
+              </div>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" size="sm" type="button" onClick={() => setShowAddForm(false)}>Cancel</Button>
-            <Button variant="primary" size="sm" type="submit">Save Asset Slot</Button>
+            <Button variant="secondary" size="sm" type="button" onClick={handleCancelUpload}>
+              {uploading ? 'Cancel Upload' : 'Cancel'}
+            </Button>
+            <Button variant="primary" size="sm" type="submit" disabled={uploading || !selectedFile}>
+              <Upload className="w-3.5 h-3.5 mr-1" />
+              <span>{uploading ? 'Uploading...' : 'Upload Asset'}</span>
+            </Button>
           </div>
         </form>
       ) : (
@@ -107,7 +165,7 @@ export const ProjectAssetsSection: React.FC<ProjectAssetsSectionProps> = ({ proj
           </div>
           <Button variant="secondary" size="sm" onClick={() => setShowAddForm(true)}>
             <Plus className="w-3.5 h-3.5 mr-1" />
-            <span>Add Asset Slot</span>
+            <span>Upload Asset</span>
           </Button>
         </div>
       )}
