@@ -26,6 +26,7 @@ DECLARE
   u_other uuid := gen_random_uuid();
   v_ws    uuid;
   v_proj  uuid;
+  r0      record;
   r1      record;
   r2      record;
   r3      record;
@@ -42,35 +43,36 @@ BEGIN
   INSERT INTO public.projects (workspace_id, title, status, created_by)
   VALUES (v_ws, 'B3 Project', 'in_progress', u_owner) RETURNING id INTO v_proj;
 
-  -- Free tier storage_bytes = 104,857,600 (100 MB)
-  SELECT * INTO r1 FROM public.reserve_asset_upload(v_ws, v_proj, 60000000, 'image/png', 'part1.png');
-  PERFORM pg_temp.assert(r1.reserved_bytes = 60000000, 'r1 reserved 60MB');
+  -- Free tier storage_bytes = 262,144,000 (250 MiB), max 100 MB per single object
+  SELECT * INTO r0 FROM public.reserve_asset_upload(v_ws, v_proj, 100000000, 'image/png', 'part0.png');
+  SELECT * INTO r1 FROM public.reserve_asset_upload(v_ws, v_proj, 100000000, 'image/png', 'part1.png');
+  PERFORM pg_temp.assert(r0.reserved_bytes = 100000000 AND r1.reserved_bytes = 100000000, 'r0+r1 reserved 200MB');
 
-  -- Over-quota second reservation rejected (60M + 50M > 104,857,600)
+  -- Over-quota reservation rejected (200M + 62,144,001 > 262,144,000)
   BEGIN
-    PERFORM public.reserve_asset_upload(v_ws, v_proj, 50000000, 'image/png', 'over.png');
+    PERFORM public.reserve_asset_upload(v_ws, v_proj, 62144001, 'image/png', 'over.png');
     RAISE EXCEPTION 'ASSERTION FAILED: over-quota reservation allowed';
   EXCEPTION WHEN check_violation THEN NULL; END;
 
-  -- Exact boundary reservation allowed (60M + 44,857,600 = 104,857,600)
-  SELECT * INTO r2 FROM public.reserve_asset_upload(v_ws, v_proj, 44857600, 'image/png', 'exact.png');
-  PERFORM pg_temp.assert(r2.reserved_bytes = 44857600, 'r2 reserved exact remaining');
+  -- Exact boundary reservation allowed (200M + 62,144,000 = 262,144,000)
+  SELECT * INTO r2 FROM public.reserve_asset_upload(v_ws, v_proj, 62144000, 'image/png', 'exact.png');
+  PERFORM pg_temp.assert(r2.reserved_bytes = 62144000, 'r2 reserved exact remaining');
 
-  -- Release r2 -> reserved_bytes drops back to 60,000,000 and outbox job enqueued
+  -- Release r2 -> reserved_bytes drops back to 200,000,000 and outbox job enqueued
   PERFORM pg_temp.assert(public.release_asset_upload(r2.reservation_id) = true, 'release r2 returns true');
   PERFORM pg_temp.assert(public.release_asset_upload(r2.reservation_id) = false, 'repeat release idempotent');
 
   PERFORM pg_temp.act_as_service();
   SELECT storage_bytes_used, reserved_bytes INTO v_used, v_res
     FROM public.usage_records WHERE owner_type = 'workspace' AND owner_id = v_ws;
-  PERFORM pg_temp.assert(v_used = 0 AND v_res = 60000000, 'after release: used=0, reserved=60M');
+  PERFORM pg_temp.assert(v_used = 0 AND v_res = 200000000, 'after release: used=0, reserved=200M');
   PERFORM pg_temp.assert(EXISTS (
     SELECT 1 FROM public.external_cleanup_jobs
      WHERE dedupe_key = 'storage_delete:studio-assets:' || r2.storage_path
        AND next_run_at >= r2.expires_at
   ), 'release enqueued deferred storage cleanup after signed URL expiry');
 
-  -- Simulate expiration of r1
+  -- Simulate expiration of r1 (while r0 remains active)
   UPDATE public.storage_upload_reservations SET expires_at = now() - interval '1 minute' WHERE id = r1.reservation_id;
   PERFORM pg_temp.act_as(u_owner, 'b3own@test.dev');
   -- Next reserve reclaims expired r1 automatically
@@ -78,8 +80,9 @@ BEGIN
   PERFORM pg_temp.assert(r3.reserved_bytes = 60000000, 'expired r1 reclaimed before r3');
   PERFORM pg_temp.act_as_service();
   PERFORM pg_temp.assert((SELECT status FROM public.storage_upload_reservations WHERE id = r1.reservation_id) = 'expired', 'r1 marked expired');
-  PERFORM pg_temp.assert((SELECT reserved_bytes FROM public.usage_records WHERE owner_type = 'workspace' AND owner_id = v_ws) = 60000000, 'reserved_bytes=60M after reclaim');
+  PERFORM pg_temp.assert((SELECT reserved_bytes FROM public.usage_records WHERE owner_type = 'workspace' AND owner_id = v_ws) = 160000000, 'reserved_bytes=160M after reclaim');
   PERFORM pg_temp.act_as(u_owner, 'b3own@test.dev');
+  PERFORM public.release_asset_upload(r0.reservation_id); -- cleanup
   PERFORM public.release_asset_upload(r3.reservation_id); -- cleanup
 END $$;
 
@@ -92,6 +95,7 @@ DECLARE
   u_other uuid := gen_random_uuid();
   v_ws    uuid;
   v_proj  uuid;
+  r0      record;
   r1      record;
   r_rep   record;
   r_small record;

@@ -67,10 +67,12 @@ SELECT pg_temp.act_as(current_setting('t.a')::uuid, 'alice@test.dev');
 DELETE FROM public.workspaces WHERE type = 'personal';
 SELECT pg_temp.assert((SELECT count(*) FROM public.workspaces WHERE type = 'personal') = 1, 'personal workspace survives delete');
 
--- 6. free plan seat cap: inviting a 2nd seat on a free studio must fail; collaborators are allowed
+-- 6. free plan seat cap: owner + 2 additional admin/member seats allowed; 4th seat must fail; collaborators are allowed
+SELECT public.create_workspace_invitation((SELECT id FROM public.workspaces WHERE slug = 'alice-studio'), 'seat2@test.dev', 'member') IS NOT NULL;
+SELECT public.create_workspace_invitation((SELECT id FROM public.workspaces WHERE slug = 'alice-studio'), 'seat3@test.dev', 'admin') IS NOT NULL;
 DO $$ BEGIN
   BEGIN PERFORM public.create_workspace_invitation((SELECT id FROM public.workspaces WHERE slug = 'alice-studio'), 'bob@test.dev', 'member');
-        RAISE EXCEPTION 'ASSERTION FAILED: free plan allowed a 2nd seat';
+        RAISE EXCEPTION 'ASSERTION FAILED: free plan allowed a 4th seat';
   EXCEPTION WHEN check_violation THEN NULL; END;
 END $$;
 SELECT public.create_workspace_invitation((SELECT id FROM public.workspaces WHERE slug = 'alice-studio'), 'bob@test.dev', 'collaborator') IS NOT NULL;
