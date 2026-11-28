@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, ArrowLeft } from 'lucide-react';
 import { ProgressBar, Button } from '../../components/ui';
@@ -6,10 +6,12 @@ import { StepProfile } from '../../modules/onboarding/components/StepProfile';
 import { StepInterests } from '../../modules/onboarding/components/StepInterests';
 import { StepGoals } from '../../modules/onboarding/components/StepGoals';
 import { StepWorkspaceType } from '../../modules/onboarding/components/StepWorkspaceType';
-import { storageService } from '../../services/storage';
-import { Profile, WorkspaceType } from '../../types';
+import { authService } from '../../services/auth';
+import { useAuth } from '../providers/AuthProvider';
+import { WorkspaceType } from '../../types';
 
 export const OnboardingPage: React.FC = () => {
+  const { user, profile, refreshProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [handle, setHandle] = useState('');
@@ -17,25 +19,44 @@ export const OnboardingPage: React.FC = () => {
   const [interests, setInterests] = useState<string[]>(['branding', 'graphic design']);
   const [goals, setGoals] = useState<string[]>(['Launch an independent brand or studio']);
   const [workspaceTypes, setWorkspaceTypes] = useState<WorkspaceType[]>(['independent creator']);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (profile) {
+      setName((prev) => prev || profile.full_name);
+      setHandle((prev) => prev || profile.handle);
+      setBio((prev) => prev || profile.bio || '');
+    }
+  }, [profile]);
 
   const toggle = <T,>(list: T[], item: T): T[] =>
     list.includes(item) ? list.filter((i) => i !== item) : [...list, item];
 
-  const handleFinish = () => {
-    const profile: Profile = {
-      id: `usr-${Date.now()}`,
-      name: name.trim() || 'Offscript Creator',
-      handle: handle.trim() || 'creator',
-      bio: bio.trim(),
-      interests,
-      goals,
-      workspaceTypes,
-      createdAt: new Date().toISOString(),
-      completedOnboarding: true,
-    };
-    storageService.saveProfile(profile);
-    navigate('/home');
+  const handleFinish = async () => {
+    if (!user) {
+      navigate('/login?redirect=/onboarding', { replace: true });
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await authService.completeOnboarding(user.id, {
+        fullName: name.trim() || profile?.full_name || 'Offscript Creator',
+        handle: handle.trim() || profile?.handle || 'creator',
+        bio: bio.trim(),
+        interests,
+        goals,
+        workspaceTypes,
+      });
+      await refreshProfile();
+      navigate('/home', { replace: true });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -75,40 +96,47 @@ export const OnboardingPage: React.FC = () => {
             <StepWorkspaceType selectedTypes={workspaceTypes} onToggleType={(t) => setWorkspaceTypes((p) => toggle(p, t))} />
           )}
 
-          <div className="pt-5 border-t-2 border-[var(--line)] flex items-center justify-between gap-4">
-            {step > 1 ? (
-              <Button variant="ghost" size="md" onClick={() => setStep((s) => s - 1)}>
-                <ArrowLeft className="w-4 h-4 mr-2" />
-                <span>Back</span>
-              </Button>
-            ) : (
-              <Link to="/">
-                <Button variant="ghost" size="md">Cancel</Button>
-              </Link>
+          <div className="pt-5 border-t-2 border-[var(--line)] space-y-3">
+            {error && (
+              <div role="alert" className="border-2 border-[var(--ox)] bg-[var(--card-subtle)] p-3 font-mono text-xs text-[var(--ox)]">
+                {error}
+              </div>
             )}
-
-            <div className="flex items-center gap-3">
-              {step === 4 && (
-                <Button variant="ghost" size="md" onClick={handleFinish}>
-                  Skip
-                </Button>
-              )}
-              {step < 4 ? (
-                <Button
-                  variant="primary"
-                  size="md"
-                  disabled={step === 1 && (!name.trim() || !handle.trim())}
-                  onClick={() => setStep((s) => s + 1)}
-                >
-                  <span>Continue</span>
-                  <ArrowRight className="w-4 h-4 ml-2" />
+            <div className="flex items-center justify-between gap-4">
+              {step > 1 ? (
+                <Button variant="ghost" size="md" onClick={() => setStep((s) => s - 1)} disabled={saving}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  <span>Back</span>
                 </Button>
               ) : (
-                <Button variant="acid" size="lg" onClick={handleFinish} className="font-extrabold text-[#171717]">
-                  <span>Finish &amp; Enter MOTIF</span>
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
+                <Link to="/home">
+                  <Button variant="ghost" size="md">Cancel</Button>
+                </Link>
               )}
+
+              <div className="flex items-center gap-3">
+                {step === 4 && (
+                  <Button variant="ghost" size="md" onClick={handleFinish} disabled={saving}>
+                    Skip
+                  </Button>
+                )}
+                {step < 4 ? (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    disabled={step === 1 && (!name.trim() || !handle.trim())}
+                    onClick={() => setStep((s) => s + 1)}
+                  >
+                    <span>Continue</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                ) : (
+                  <Button variant="acid" size="lg" onClick={handleFinish} disabled={saving} className="font-extrabold text-[#171717]">
+                    <span>{saving ? 'Saving...' : 'Finish & Enter MOTIF'}</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         </div>

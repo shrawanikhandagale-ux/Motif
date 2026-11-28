@@ -36,6 +36,12 @@ import {
 } from '../modules/analyze/pages';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/auth/LoginPage';
+import { SignupPage } from './pages/auth/SignupPage';
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { UpdatePasswordPage } from './pages/auth/UpdatePasswordPage';
+import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
+import { RequireAuth, RedirectIfAuth } from './components/ProtectedRoute';
 import { DevTokensPage } from './DevTokensPage';
 import { DevComponentsPage } from './DevComponentsPage';
 
@@ -45,11 +51,55 @@ export const routes: RouteObject[] = [
     element: <LandingPage />,
   },
   {
-    path: '/onboarding',
-    element: <OnboardingPage />,
+    path: '/login',
+    element: (
+      <RedirectIfAuth>
+        <LoginPage />
+      </RedirectIfAuth>
+    ),
   },
   {
-    element: <AppShell />,
+    path: '/signup',
+    element: (
+      <RedirectIfAuth>
+        <SignupPage />
+      </RedirectIfAuth>
+    ),
+  },
+  {
+    path: '/forgot-password',
+    element: (
+      <RedirectIfAuth>
+        <ForgotPasswordPage />
+      </RedirectIfAuth>
+    ),
+  },
+  {
+    path: '/auth/callback',
+    element: <AuthCallbackPage />,
+  },
+  {
+    path: '/auth/update-password',
+    element: (
+      <RequireAuth>
+        <UpdatePasswordPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/onboarding',
+    element: (
+      <RequireAuth>
+        <OnboardingPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
       {
         index: true,
