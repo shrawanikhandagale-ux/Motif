@@ -18,14 +18,23 @@ function mapSkill(row: Record<string, unknown>): Skill {
 }
 
 function mapResource(row: Record<string, unknown>): Resource {
+  const externalUrl = typeof row.external_url === 'string' && row.external_url.startsWith('https://')
+    ? row.external_url
+    : undefined;
+  const difficulty = row.difficulty === 'Foundation' || row.difficulty === 'Intermediate' || row.difficulty === 'Offscript'
+    ? row.difficulty
+    : undefined;
   return {
     id: String(row.id),
     title: String(row.title),
     category: row.category as Resource['category'],
     domain: String(row.domain),
-    urlOrFormat: String(row.external_url || row.format_label || ''),
+    urlOrFormat: String(row.format_label || row.external_url || ''),
     description: String(row.description ?? ''),
     featured: Boolean(row.is_featured),
+    externalUrl,
+    providerName: typeof row.provider_name === 'string' && row.provider_name ? row.provider_name : undefined,
+    difficulty,
   };
 }
 
@@ -65,18 +74,28 @@ function mapPath(
 
   const linkedBrief = briefs.find((b) => b.path_id === pathId);
 
+  const difficulty = row.difficulty === 'Intermediate' || row.difficulty === 'Offscript'
+    ? row.difficulty
+    : 'Foundation';
+
   return {
     id: pathId,
     slug: String(row.slug),
     title: String(row.title),
     subtitle: String(row.tagline ?? ''),
     domain: String(row.domain),
-    level: 'Foundation',
+    level: difficulty,
     estimatedHours: Number(row.estimated_hours ?? 10),
     description: String(row.description ?? ''),
     stages,
     skillIds: Array.from(skillSet),
     briefId: linkedBrief ? String(linkedBrief.id) : undefined,
+    learningOutcomes: Array.isArray(row.learning_outcomes)
+      ? row.learning_outcomes.map((item) => String(item))
+      : undefined,
+    prerequisites: Array.isArray(row.prerequisites)
+      ? row.prerequisites.map((item) => String(item))
+      : undefined,
   };
 }
 
@@ -198,6 +217,47 @@ export const learnService = {
       (r) => r.domain.toLowerCase() === filter || r.category.toLowerCase() === filter,
     );
   },
+  async searchMdnDocs(query: string, fetchImpl: typeof fetch = fetch): Promise<Resource[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+
+    try {
+      const url = `https://developer.mozilla.org/api/v1/search?q=${encodeURIComponent(trimmed)}&size=6`;
+      const response = await fetchImpl(url, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return [];
+
+      const payload = (await response.json()) as {
+        documents?: Array<{
+          mdn_url?: string;
+          slug?: string;
+          title?: string;
+          summary?: string;
+        }>;
+      };
+
+      const docs = Array.isArray(payload.documents) ? payload.documents : [];
+      return docs
+        .filter((doc) => typeof doc.mdn_url === 'string' && doc.mdn_url.startsWith('/'))
+        .map((doc, idx) => {
+          const externalUrl = `https://developer.mozilla.org${doc.mdn_url}`;
+          return {
+            id: `mdn-${doc.slug ?? idx}`,
+            title: String(doc.title ?? 'MDN Web Docs Reference'),
+            category: 'guide',
+            domain: 'UI/UX',
+            urlOrFormat: 'MDN Web Docs',
+            description: String(doc.summary ?? 'Official MDN Web Docs technical reference.'),
+            externalUrl,
+            providerName: 'MDN Web Docs',
+            difficulty: 'Foundation',
+          };
+        });
+    } catch {
+      return [];
+    }
+  },
 };
 
 export const {
@@ -208,6 +268,7 @@ export const {
   getResources,
   getBriefs,
   getSkill,
+  searchMdnDocs,
 } = learnService;
 
 export default learnService;

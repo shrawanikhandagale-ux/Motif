@@ -42,6 +42,8 @@ export interface Path {
   skillIds: string[];
   briefId?: string;
   handsOffPrompt?: string;
+  learningOutcomes?: string[];
+  prerequisites?: string[];
 }
 
 export interface BriefChecklistItem {
@@ -70,6 +72,9 @@ export interface Resource {
   urlOrFormat: string;
   description: string;
   featured?: boolean;
+  externalUrl?: string;
+  providerName?: string;
+  difficulty?: 'Foundation' | 'Intermediate' | 'Offscript';
 }
 
 export interface Enrolment {
