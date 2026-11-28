@@ -30,13 +30,14 @@ const iso = (s?: number | null) => (s ? new Date(s * 1000).toISOString() : null)
 
 async function fetchStripeSubscription(subId: string): Promise<Record<string, any> | null> {
   const key = Deno.env.get("STRIPE_SECRET_KEY");
-  if (!key) return null;
+  if (!key) throw new Error("Stripe secret key not configured");
   const base = (Deno.env.get("STRIPE_API_BASE") ?? "https://api.stripe.com").replace(/\/+$/, "");
   const res = await fetch(`${base}/v1/subscriptions/${encodeURIComponent(subId)}`, {
     method: "GET",
     headers: { Authorization: `Bearer ${key}` },
     signal: AbortSignal.timeout(10000),
   });
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Stripe GET subscription HTTP ${res.status}`);
   return await res.json();
 }
