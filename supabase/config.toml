@@ -79,3 +79,7 @@ verify_jwt = true
 verify_jwt = false
 [functions.cleanup-worker]
 verify_jwt = false
+[functions.asset-upload]
+verify_jwt = true
+[functions.reviewer-download]
+verify_jwt = true
