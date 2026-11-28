@@ -139,8 +139,10 @@ BEGIN
   SELECT id INTO v_pers_ws FROM public.workspaces WHERE type = 'personal' AND created_by = u_depart;
   INSERT INTO public.projects (workspace_id, title, status, created_by)
   VALUES (v_cont_ws, 'Studio Proj By Depart', 'in_progress', u_depart) RETURNING id INTO v_proj;
+  PERFORM pg_temp.act_as_service();
   INSERT INTO public.assets (workspace_id, project_id, title, type, file_format, file_size_bytes, storage_path, status, created_by)
   VALUES (v_cont_ws, v_proj, 'Studio Asset', 'graphic', 'svg', 500, v_cont_ws::text || '/projects/' || v_proj::text || '/a1/logo.svg', 'ready', u_depart) RETURNING id INTO v_asset;
+  PERFORM pg_temp.act_as(u_depart, 'dep@b2.dev');
   INSERT INTO public.marketplace_listings (workspace_id, seller_id, title, slug, tagline, description, category, price_cents, is_published)
   VALUES (v_cont_ws, u_depart, 'Studio Listing', 'studio-list-b2', 't', 'd', 'type', 1000, true) RETURNING id INTO v_list_s;
   INSERT INTO public.marketplace_listings (workspace_id, seller_id, title, slug, tagline, description, category, price_cents, is_published)
@@ -208,9 +210,11 @@ BEGIN
   VALUES (v_ws, 'Acme', 'Design', 'active', 'c@acme.dev') RETURNING id INTO v_cli;
   INSERT INTO public.projects (workspace_id, title, status, created_by)
   VALUES (v_ws, 'Parent Proj', 'in_progress', u_own) RETURNING id INTO v_proj;
+  PERFORM pg_temp.act_as_service();
   INSERT INTO public.assets (workspace_id, project_id, title, type, file_format, file_size_bytes, storage_path, status, created_by) VALUES
     (v_ws, v_proj, 'A1', 'graphic', 'svg', 100, v_ws::text || '/projects/' || v_proj::text || '/a1/1.svg', 'ready', u_own),
     (v_ws, v_proj, 'A2', 'graphic', 'svg', 100, v_ws::text || '/projects/' || v_proj::text || '/a2/2.svg', 'ready', u_own);
+  PERFORM pg_temp.act_as(u_own, 'own3@b2.dev');
   SELECT id INTO v_a1 FROM public.assets WHERE title = 'A1' AND project_id = v_proj;
   SELECT id INTO v_a2 FROM public.assets WHERE title = 'A2' AND project_id = v_proj;
   INSERT INTO public.deliverables (workspace_id, client_id, project_id, title, client_name, status)

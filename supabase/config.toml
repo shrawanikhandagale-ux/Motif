@@ -83,3 +83,5 @@ verify_jwt = false
 verify_jwt = true
 [functions.reviewer-download]
 verify_jwt = true
+[functions.send-workspace-invitation]
+verify_jwt = false

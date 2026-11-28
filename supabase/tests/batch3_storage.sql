@@ -259,11 +259,13 @@ BEGIN
 
   PERFORM pg_temp.act_as(u_owner, 'b3rev_own@test.dev');
   INSERT INTO public.projects (workspace_id, title, status, created_by) VALUES (v_ws, 'Rev Proj', 'review', u_owner) RETURNING id INTO v_proj;
+  PERFORM pg_temp.act_as_service();
   INSERT INTO public.assets (workspace_id, project_id, title, type, file_format, file_size_bytes, storage_path, status, created_by)
   VALUES
     (v_ws, v_proj, 'Linked Asset',   'document', 'pdf', 200, v_ws::text || '/projects/' || v_proj::text || '/a1/file.pdf', 'ready', u_owner),
     (v_ws, v_proj, 'Unlinked Asset', 'document', 'pdf', 200, v_ws::text || '/projects/' || v_proj::text || '/a2/file.pdf', 'ready', u_owner)
   ;
+  PERFORM pg_temp.act_as(u_owner, 'b3rev_own@test.dev');
   SELECT id INTO v_a1   FROM public.assets WHERE workspace_id = v_ws AND title = 'Linked Asset';
   SELECT id INTO v_a_un FROM public.assets WHERE workspace_id = v_ws AND title = 'Unlinked Asset';
 
