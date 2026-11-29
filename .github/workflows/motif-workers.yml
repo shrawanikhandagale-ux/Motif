@@ -1,0 +1,59 @@
+name: MOTIF Scheduled Workers
+
+on:
+  schedule:
+    # GitHub Actions minimum schedule interval is 5 minutes.
+    # publish-worker and send-workspace-invitation run every 5 minutes; cleanup-worker runs every 10 minutes.
+    - cron: '*/5 * * * *'
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: motif-workers
+  cancel-in-progress: false
+
+jobs:
+  publish-worker:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke publish-worker
+        env:
+          MOTIF_WORKER_SECRET: ${{ secrets.MOTIF_WORKER_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            -X POST "https://gpemimkbuyrdtkfktvzm.supabase.co/functions/v1/publish-worker" \
+            -H "Content-Type: application/json" \
+            -H "x-worker-secret: ${MOTIF_WORKER_SECRET}" \
+            -d '{}'
+
+  send-workspace-invitation:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke send-workspace-invitation outbox worker
+        env:
+          MOTIF_WORKER_SECRET: ${{ secrets.MOTIF_WORKER_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            -X POST "https://gpemimkbuyrdtkfktvzm.supabase.co/functions/v1/send-workspace-invitation" \
+            -H "Content-Type: application/json" \
+            -H "x-worker-secret: ${MOTIF_WORKER_SECRET}" \
+            -d '{}'
+
+  cleanup-worker:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/10 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke cleanup-worker
+        env:
+          MOTIF_WORKER_SECRET: ${{ secrets.MOTIF_WORKER_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            -X POST "https://gpemimkbuyrdtkfktvzm.supabase.co/functions/v1/cleanup-worker" \
+            -H "Content-Type: application/json" \
+            -H "x-worker-secret: ${MOTIF_WORKER_SECRET}" \
+            -d '{}'
